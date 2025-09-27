@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8"/>
+  <title>GraphQL Shop — Full CRUD</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <style>
+    :root { --border:#e5e7eb; --muted:#6b7280; --ok:#16a34a; --err:#dc2626; }
+    *{ box-sizing:border-box }
+    body{ font-family:ui-sans-serif,system-ui,Arial; margin:24px; color:#111827; background:#fafafa }
+    h1{ margin:0 0 4px } h2{ margin:18px 0 10px; font-size:18px }
+    .muted{ color:var(--muted); font-size:12px }
+    .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+    .grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px }
+    .card{ border:1px solid var(--border); border-radius:12px; padding:12px; background:#fff }
+    .toolbar{ display:flex; gap:8px; align-items:center; margin:8px 0 14px }
+    button,select,input,textarea{ padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:#fff }
+    button.primary{ background:#111827; color:#fff; border-color:#111827 }
+    button.ghost{ background:#fff }
+    button:disabled{ opacity:.6; cursor:not-allowed }
+    .skeleton{ border:1px solid var(--border); border-radius:12px; padding:12px;
+      background:linear-gradient(90deg,#f3f4f6 25%,#e5e7eb 37%,#f3f4f6 63%); background-size:400% 100%;
+      animation:shimmer 1.4s ease infinite; height:92px }
+    @keyframes shimmer{ 0%{background-position:100% 0} 100%{background-position:0 0} }
+    .toast{ position:fixed; right:16px; bottom:16px; background:#111827; color:#fff; padding:10px 12px;
+      border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.15); opacity:0; transform:translateY(8px);
+      transition:all .25s ease; white-space:pre-wrap; max-width:360px; font-size:14px }
+    .toast.show{ opacity:1; transform:translateY(0) }
+    .badge{ display:inline-block; font-size:11px; padding:2px 6px; border-radius:999px; background:#f3f4f6; border:1px solid var(--border) }
+    .empty{ border:1px dashed var(--border); border-radius:12px; padding:16px; text-align:center; color:var(--muted) }
+    .split{ display:grid; grid-template-columns:1.1fr .9fr; gap:16px }
+    @media (max-width:1100px){ .split{ grid-template-columns:1fr } }
+    .actions{ display:flex; gap:8px; margin-top:8px }
+    .danger{ border-color:#fecaca; color:#b91c1c }
+    .section{ margin-bottom:22px }
+  </style>
+</head>
+<body>
+  <h1>GraphQL Shop</h1>
+  <p class="muted">AJAX → <code>/graphql</code>. Thử ở <a href="/graphiql">/graphiql</a>.</p>
+
+  <div class="split">
+    <!-- LEFT: LIST & FILTER -->
+    <main>
+      <!-- PRODUCTS LIST -->
+      <section class="section">
+        <div class="toolbar">
+          <h2 style="margin:0;">Sản phẩm (giá tăng dần)</h2>
+          <span class="badge" id="countBadge">—</span>
+          <button id="btnReload" class="ghost">Reload</button>
+        </div>
+        <div id="products" class="grid"></div>
+      </section>
+
+      <!-- FILTER BY CATEGORY -->
+      <section class="section">
+        <div class="toolbar">
+          <h2 style="margin:0;">Lọc theo Category</h2>
+          <div class="row">
+            <select id="categorySelect"></select>
+            <button id="btnFilter" class="primary">Lấy sản phẩm</button>
+          </div>
+        </div>
+        <div id="catProducts" class="grid"></div>
+      </section>
+
+      <!-- USERS LIST -->
+      <section class="section">
+        <div class="toolbar">
+          <h2 style="margin:0;">Users</h2>
+          <span class="badge" id="userCountBadge">—</span>
+        </div>
+        <div id="users" class="grid"></div>
+      </section>
+
+      <!-- CATEGORIES LIST -->
+      <section class="section">
+        <div class="toolbar">
+          <h2 style="margin:0;">Categories</h2>
+          <span class="badge" id="catCountBadge">—</span>
+        </div>
+        <div id="categories" class="grid"></div>
+      </section>
+    </main>
+
+    <!-- RIGHT: FORMS -->
+    <aside>
+      <!-- PRODUCT FORM -->
+      <section class="section card">
+        <h2>Product — Create/Update</h2>
+        <input id="pId" type="hidden"/>
+        <div class="row" style="gap:8px; margin-bottom:8px;">
+          <input id="pTitle" placeholder="Title" style="flex:1;"/>
+          <input id="pPrice" type="number" min="0" step="0.01" placeholder="Price" style="width:140px;"/>
+        </div>
+        <div class="row" style="gap:8px; margin-bottom:8px;">
+          <input id="pQty" type="number" min="0" step="1" placeholder="Quantity" style="width:140px;"/>
+          <select id="pUser" style="flex:1;"></select>
+          <select id="pCategory" style="flex:1;"></select>
+        </div>
+        <textarea id="pDesc" rows="3" placeholder="Description" style="width:100%; margin-bottom:10px;"></textarea>
+        <div class="row">
+          <button id="btnProductSave" class="primary">Create Product</button>
+          <button id="btnProductReset" class="ghost" type="button">Reset</button>
+        </div>
+        <p class="muted" style="margin-top:8px;">* Save xong sẽ reload danh sách.</p>
+      </section>
+
+      <!-- USER FORM -->
+      <section class="section card">
+        <h2>User — Create/Update</h2>
+        <input id="uId" type="hidden"/>
+        <div class="row" style="gap:8px; margin-bottom:8px;">
+          <input id="uFullname" placeholder="Fullname" style="flex:1;"/>
+          <input id="uPhone" placeholder="Phone" style="width:160px;"/>
+        </div>
+        <div class="row" style="gap:8px; margin-bottom:8px;">
+          <input id="uEmail" type="email" placeholder="Email" style="flex:1;"/>
+          <input id="uPassword" type="text" placeholder="Password" style="width:160px;"/>
+        </div>
+        <div class="row" style="gap:8px; margin-bottom:10px;">
+          <select id="uCategories" multiple size="4" style="width:100%;"></select>
+        </div>
+        <div class="row">
+          <button id="btnUserSave" class="primary">Create User</button>
+          <button id="btnUserReset" class="ghost" type="button">Reset</button>
+        </div>
+      </section>
+
+      <!-- CATEGORY FORM -->
+      <section class="section card">
+        <h2>Category — Create/Update</h2>
+        <input id="cId" type="hidden"/>
+        <div class="row" style="gap:8px; margin-bottom:8px;">
+          <input id="cName" placeholder="Category name" style="flex:1;"/>
+        </div>
+        <div class="row" style="gap:8px; margin-bottom:8px;">
+          <input id="cImages" placeholder="Images URL(s)" style="flex:1;"/>
+        </div>
+        <div class="row">
+          <button id="btnCategorySave" class="primary">Create Category</button>
+          <button id="btnCategoryReset" class="ghost" type="button">Reset</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    // ===== Helpers =====
+    const $ = s => document.querySelector(s);
+    const elProducts = $('#products'), elUsers = $('#users'), elCategories = $('#categories'), elCatProducts = $('#catProducts');
+    const toast = $('#toast');
+
+    function showToast(msg, ok=false){ toast.textContent=msg; toast.style.background=ok?'var(--ok)':'#111827'; toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'),2200); }
+    function showError(err){ console.error(err); toast.textContent='Lỗi: '+(err?.message||err); toast.style.background='var(--err)'; toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'),2600); }
+    function fmtCurrency(v){ if(v==null) return '-'; try{return Number(v).toLocaleString('vi-VN',{style:'currency',currency:'VND'})}catch{return String(v)} }
+    function setLoading(container,n=6){ container.innerHTML=Array.from({length:n}).map(()=>`<div class="skeleton"></div>`).join('') }
+    function setEmpty(container,msg='Không có dữ liệu'){ container.innerHTML=`<div class="empty">${msg}</div>` }
+    function getMultiSelectValues(sel){ return Array.from(sel.selectedOptions).map(o=>o.value) }
+    function setMultiSelect(sel, ids){ Array.from(sel.options).forEach(o=>o.selected = ids?.includes(String(o.value))) }
+
+    // ===== GraphQL Core =====
+    async function gql(query, variables={}){
+      const res = await fetch('/graphql',{ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({query, variables})});
+      const json = await res.json();
+      if(!res.ok || json.errors){ const errMsg = json.errors ? json.errors.map(e=>e.message).join('; ') : ('HTTP '+res.status); throw new Error(errMsg) }
+      return json.data;
+    }
+
+    // ===== Queries =====
+    const Q_PRODUCTS_SORTED = `query{ productsSortedByPriceAsc{ id title price quantity desc user{ id fullname } category{ id name } } }`;
+    const Q_PRODUCTS_BY_CAT = `query($id:ID!){ productsByCategory(categoryId:$id){ id title price quantity user{ fullname } category{ name } } }`;
+    const Q_USERS_FULL      = `query{ users{ id fullname email phone categories{ id name } } }`;
+    const Q_USERS_MINI      = `query{ users{ id fullname } }`;
+    const Q_CATEGORIES      = `query{ categories{ id name images } }`;
+
+    // ===== Mutations =====
+    // Product
+    const M_CREATE_PRODUCT = `mutation($input:ProductInput!,$userId:ID!,$categoryId:ID!){
+      createProduct(input:$input, userId:$userId, categoryId:$categoryId){ id }
+    }`;
+    const M_UPDATE_PRODUCT = `mutation($id:ID!, $input:ProductInput!, $userId:ID, $categoryId:ID){
+      updateProduct(id:$id, input:$input, userId:$userId, categoryId:$categoryId){ id }
+    }`;
+    const M_DELETE_PRODUCT = `mutation($id:ID!){ deleteProduct(id:$id) }`;
+
+    // User
+    const M_CREATE_USER = `mutation($input:UserInput!, $categoryIds:[ID!]){
+      createUser(input:$input, categoryIds:$categoryIds){ id }
+    }`;
+    const M_UPDATE_USER = `mutation($id:ID!, $input:UserInput!, $categoryIds:[ID!]){
+      updateUser(id:$id, input:$input, categoryIds:$categoryIds){ id }
+    }`;
+    const M_DELETE_USER = `mutation($id:ID!){ deleteUser(id:$id) }`;
+
+    // Category
+    const M_CREATE_CATEGORY = `mutation($input:CategoryInput!){ createCategory(input:$input){ id } }`;
+    const M_UPDATE_CATEGORY = `mutation($id:ID!, $input:CategoryInput!){ updateCategory(id:$id, input:$input){ id } }`;
+    const M_DELETE_CATEGORY = `mutation($id:ID!){ deleteCategory(id:$id) }`;
+
+    // ===== Renders =====
+    function renderProducts(list, target, showQuantity=true){
+      if(!list || list.length===0) return setEmpty(target,'Chưa có sản phẩm.');
+      target.innerHTML = list.map(p=>`
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; gap:6px;">
+            <strong style="font-size:14px;">${p.title}</strong>
+            <span class="badge">${p.category?.name ?? '-'}</span>
+          </div>
+          <div class="muted" style="margin-top:6px;">Giá: ${fmtCurrency(p.price)}${showQuantity?` • SL: ${p.quantity ?? '-'}`:''}</div>
+          <div class="muted">User: ${p.user?.fullname ?? '-'}</div>
+          <div class="actions">
+            <button class="ghost" onclick='editProduct(${JSON.stringify(p).replace(/"/g,"&quot;")})'>Edit</button>
+            <button class="ghost danger" onclick="deleteProduct('${p.id}')">Delete</button>
+          </div>
+        </div>
+      `).join('');
+    }
+    function renderUsers(list){
+      if(!list || list.length===0) return setEmpty(elUsers,'Chưa có user.');
+      elUsers.innerHTML = list.map(u=>{
+        const cats = (u.categories||[]).map(c=>c.name).join(', ') || '-';
+        return `
+          <div class="card">
+            <strong style="font-size:14px;">${u.fullname}</strong>
+            <div class="muted">Email: ${u.email ?? '-'}</div>
+            <div class="muted">Phone: ${u.phone ?? '-'}</div>
+            <div class="muted">Categories: ${cats}</div>
+            <div class="actions">
+              <button class="ghost" onclick='editUser(${JSON.stringify(u).replace(/"/g,"&quot;")})'>Edit</button>
+              <button class="ghost danger" onclick="deleteUser('${u.id}')">Delete</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+    function renderCategories(list){
+      if(!list || list.length===0) return setEmpty(elCategories,'Chưa có category.');
+      elCategories.innerHTML = list.map(c=>`
+        <div class="card">
+          <strong style="font-size:14px;">${c.name}</strong>
+          <div class="muted">Images: ${c.images ?? '-'}</div>
+          <div class="actions">
+            <button class="ghost" onclick='editCategory(${JSON.stringify(c).replace(/"/g,"&quot;")})'>Edit</button>
+            <button class="ghost danger" onclick="deleteCategory('${c.id}')">Delete</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // ===== Loads =====
+    async function loadProductsSorted(){
+      setLoading(elProducts);
+      const data = await gql(Q_PRODUCTS_SORTED);
+      const list = data.productsSortedByPriceAsc || [];
+      renderProducts(list, elProducts);
+      $('#countBadge').textContent = list.length + ' items';
+    }
+    async function loadProductsByCategory(){
+      const id = $('#categorySelect').value;
+      setLoading(elCatProducts,2);
+      const data = await gql(Q_PRODUCTS_BY_CAT, { id });
+      renderProducts(data.productsByCategory || [], elCatProducts, false);
+    }
+    async function loadUsers(){
+      setLoading(elUsers,3);
+      const data = await gql(Q_USERS_FULL);
+      const list = data.users || [];
+      renderUsers(list);
+      $('#userCountBadge').textContent = list.length + ' users';
+    }
+    async function loadUsersMiniForProduct(){
+      const data = await gql(Q_USERS_MINI);
+      const users = data.users || [];
+      $('#pUser').innerHTML = users.map(u=>`<option value="${u.id}">${u.fullname}</option>`).join('');
+    }
+    async function loadCategoriesAll(){
+      setLoading(elCategories,3);
+      const data = await gql(Q_CATEGORIES);
+      const categories = data.categories || [];
+      renderCategories(categories);
+      $('#catCountBadge').textContent = categories.length + ' categories';
+      // filter select
+      $('#categorySelect').innerHTML = categories.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+      // product form
+      $('#pCategory').innerHTML = categories.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+      // user form multi
+      $('#uCategories').innerHTML = categories.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+    }
+
+    // ===== Product Form =====
+    function getProductForm(){
+      return {
+        id: $('#pId').value || null,
+        title: $('#pTitle').value.trim(),
+        price: parseFloat($('#pPrice').value),
+        quantity: $('#pQty').value ? parseInt($('#pQty').value,10) : null,
+        desc: $('#pDesc').value.trim() || null,
+        userId: $('#pUser').value || null,
+        categoryId: $('#pCategory').value || null
+      }
+    }
+    function resetProductForm(){
+      $('#pId').value=''; $('#pTitle').value=''; $('#pPrice').value=''; $('#pQty').value=''; $('#pDesc').value='';
+      $('#btnProductSave').textContent='Create Product';
+    }
+    async function saveProduct(){
+      const f = getProductForm();
+      if(!f.title || isNaN(f.price) || !f.userId || !f.categoryId){ return showError('Nhập Title, Price, User, Category hợp lệ.') }
+      $('#btnProductSave').disabled = true;
+      try{
+        if(!f.id){
+          await gql(M_CREATE_PRODUCT, { input:{ title:f.title, price:f.price, quantity:f.quantity, desc:f.desc }, userId:f.userId, categoryId:f.categoryId });
+          showToast('Tạo product thành công 🎉', true);
+        }else{
+          await gql(M_UPDATE_PRODUCT, { id:f.id, input:{ title:f.title, price:f.price, quantity:f.quantity, desc:f.desc }, userId:f.userId, categoryId:f.categoryId });
+          showToast('Cập nhật product ✅', true);
+        }
+        resetProductForm();
+        await loadProductsSorted();
+      }catch(e){ showError(e) } finally{ $('#btnProductSave').disabled=false }
+    }
+    function editProduct(p){
+      $('#pId').value = p.id;
+      $('#pTitle').value = p.title || '';
+      $('#pPrice').value = p.price ?? '';
+      $('#pQty').value = p.quantity ?? '';
+      $('#pDesc').value = p.desc || '';
+      if(p.user?.id) $('#pUser').value = p.user.id;
+      if(p.category?.id) $('#pCategory').value = p.category.id;
+      $('#btnProductSave').textContent='Update Product';
+      showToast('Đang chỉnh sửa product…');
+    }
+    async function deleteProduct(id){
+      if(!confirm('Xoá product này?')) return;
+      try{
+        const ok = (await gql(M_DELETE_PRODUCT, { id })).deleteProduct;
+        if(ok){ showToast('Đã xoá product 🗑️', true); await loadProductsSorted(); }
+        else showError('Xoá product thất bại');
+      }catch(e){ showError(e) }
+    }
+    window.editProduct = editProduct; window.deleteProduct = deleteProduct;
+
+    // ===== User Form =====
+    function getUserForm(){
+      return {
+        id: $('#uId').value || null,
+        fullname: $('#uFullname').value.trim(),
+        email: $('#uEmail').value.trim(),
+        password: $('#uPassword').value.trim(),
+        phone: $('#uPhone').value.trim(),
+        categoryIds: getMultiSelectValues($('#uCategories'))
+      }
+    }
+    function resetUserForm(){
+      $('#uId').value=''; $('#uFullname').value=''; $('#uEmail').value=''; $('#uPassword').value=''; $('#uPhone').value='';
+      setMultiSelect($('#uCategories'), []);
+      $('#btnUserSave').textContent='Create User';
+    }
+    async function saveUser(){
+      const f = getUserForm();
+      if(!f.fullname || !f.email || (!f.id && !f.password)){ return showError('Nhập Fullname, Email và Password (khi tạo).') }
+      $('#btnUserSave').disabled = true;
+      try{
+        if(!f.id){
+          await gql(M_CREATE_USER, { input:{ fullname:f.fullname, email:f.email, password:f.password, phone:f.phone||null }, categoryIds:f.categoryIds });
+          showToast('Tạo user thành công 🎉', true);
+        }else{
+          await gql(M_UPDATE_USER, { id:f.id, input:{ fullname:f.fullname, email:f.email, password:f.password||'******', phone:f.phone||null }, categoryIds:f.categoryIds });
+          showToast('Cập nhật user ✅', true);
+        }
+        resetUserForm(); await Promise.all([loadUsers(), loadUsersMiniForProduct()]);
+      }catch(e){ showError(e) } finally{ $('#btnUserSave').disabled=false }
+    }
+    function editUser(u){
+      $('#uId').value = u.id;
+      $('#uFullname').value = u.fullname || '';
+      $('#uEmail').value = u.email || '';
+      $('#uPassword').value = ''; // để trống -> nếu service muốn "không đổi" khi rỗng, xử lý ở backend
+      $('#uPhone').value = u.phone || '';
+      const ids = (u.categories||[]).map(c=>String(c.id));
+      setMultiSelect($('#uCategories'), ids);
+      $('#btnUserSave').textContent='Update User';
+      showToast('Đang chỉnh sửa user…');
+    }
+    async function deleteUser(id){
+      if(!confirm('Xoá user này?')) return;
+      try{
+        const ok = (await gql(M_DELETE_USER, { id })).deleteUser;
+        if(ok){ showToast('Đã xoá user 🗑️', true); await Promise.all([loadUsers(), loadUsersMiniForProduct(), loadProductsSorted()]); }
+        else showError('Xoá user thất bại');
+      }catch(e){ showError(e) }
+    }
+    window.editUser = editUser; window.deleteUser = deleteUser;
+
+    // ===== Category Form =====
+    function getCategoryForm(){
+      return {
+        id: $('#cId').value || null,
+        name: $('#cName').value.trim(),
+        images: $('#cImages').value.trim() || null
+      }
+    }
+    function resetCategoryForm(){
+      $('#cId').value=''; $('#cName').value=''; $('#cImages').value='';
+      $('#btnCategorySave').textContent='Create Category';
+    }
+    async function saveCategory(){
+      const f = getCategoryForm();
+      if(!f.name){ return showError('Nhập tên category.') }
+      $('#btnCategorySave').disabled = true;
+      try{
+        if(!f.id){
+          await gql(M_CREATE_CATEGORY, { input:{ name:f.name, images:f.images } });
+          showToast('Tạo category thành công 🎉', true);
+        }else{
+          await gql(M_UPDATE_CATEGORY, { id:f.id, input:{ name:f.name, images:f.images } });
+          showToast('Cập nhật category ✅', true);
+        }
+        resetCategoryForm(); await Promise.all([loadCategoriesAll(), loadProductsSorted(), loadProductsByCategory()]);
+      }catch(e){ showError(e) } finally{ $('#btnCategorySave').disabled=false }
+    }
+    function editCategory(c){
+      $('#cId').value = c.id;
+      $('#cName').value = c.name || '';
+      $('#cImages').value = c.images || '';
+      $('#btnCategorySave').textContent='Update Category';
+      showToast('Đang chỉnh sửa category…');
+    }
+    async function deleteCategory(id){
+      if(!confirm('Xoá category này?')) return;
+      try{
+        const ok = (await gql(M_DELETE_CATEGORY, { id })).deleteCategory;
+        if(ok){ 
+          showToast('Đã xoá category 🗑️', true); 
+          await Promise.all([loadCategoriesAll(), loadProductsSorted(), loadProductsByCategory(), loadUsers()]);
+        } else showError('Xoá category thất bại');
+      }catch(e){ showError(e) }
+    }
+    window.editCategory = editCategory; window.deleteCategory = deleteCategory;
+
+    // ===== Events =====
+    $('#btnFilter').addEventListener('click', ()=>loadProductsByCategory().catch(showError));
+    $('#btnReload').addEventListener('click', ()=>loadProductsSorted().catch(showError));
+
+    $('#btnProductSave').addEventListener('click', ()=>saveProduct().catch(showError));
+    $('#btnProductReset').addEventListener('click', resetProductForm);
+
+    $('#btnUserSave').addEventListener('click', ()=>saveUser().catch(showError));
+    $('#btnUserReset').addEventListener('click', resetUserForm);
+
+    $('#btnCategorySave').addEventListener('click', ()=>saveCategory().catch(showError));
+    $('#btnCategoryReset').addEventListener('click', resetCategoryForm);
+
+    // ===== Bootstrap =====
+    (async()=>{
+      setLoading(elProducts); setLoading(elCatProducts,2); setLoading(elUsers,3); setLoading(elCategories,3);
+      await Promise.all([ loadCategoriesAll(), loadUsersMiniForProduct(), loadUsers(), loadProductsSorted() ]);
+      const firstCat = $('#categorySelect').value; if(firstCat) await loadProductsByCategory();
+    })().catch(showError);
+  </script>
+</body>
+</html>
